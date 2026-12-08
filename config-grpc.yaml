@@ -1,0 +1,34 @@
+# gRPC-only configuration for older Collectors (0.118+).
+extensions:
+  mtlsauth/grpc:
+    allowed_uris:
+      - "spiffe://cluster.local/ns/prod/sa/collector-agent"
+    allowed_dns_names:
+      - "agent-01.internal.local"
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:44317
+        auth:
+          authenticator: mtlsauth/grpc
+        tls:
+          cert_file: tmp/tls.crt
+          key_file: tmp/tls.key
+          client_ca_file: tmp/ca.crt
+
+processors:
+  mtlsresource: {}
+
+exporters:
+  debug:
+    verbosity: detailed
+
+service:
+  extensions: [mtlsauth/grpc]
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [mtlsresource]
+      exporters: [debug]

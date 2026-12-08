@@ -1,0 +1,55 @@
+extensions:
+  # Independent policies. Replace either instance's config with {} to accept
+  # any certificate verified by that protocol's client_ca_file.
+  mtlsauth/grpc:
+    allow:
+      - san_uris: ["spiffe://cluster.local/ns/otccerts/sa/otel-client"]
+      # Add issuer to this rule to also require a particular issuing CA.
+      #   issuer: ["CN=Example Issuing CA,O=Example"]
+  mtlsauth/http:
+    allow:
+      - san_dns: ["otc-client.apps.example.com"]
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:44317
+        middlewares:
+          - id: mtlsauth/grpc
+        tls:
+          cert_file: tmp/tls.crt
+          key_file: tmp/tls.key
+          client_ca_file: tmp/ca.crt
+      http:
+        endpoint: 0.0.0.0:44318
+        middlewares:
+          - id: mtlsauth/http
+        tls:
+          cert_file: tmp/tls.crt
+          key_file: tmp/tls.key
+          client_ca_file: tmp/ca.crt
+
+processors:
+  # Copies verified certificate details into resource attributes before batching.
+  mtlsresource: {}
+
+exporters:
+  debug:
+    verbosity: detailed
+
+service:
+  extensions: [mtlsauth/grpc, mtlsauth/http]
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [mtlsresource]
+      exporters: [debug]
+  telemetry:
+    metrics:
+          readers:
+            - pull:
+                exporter:
+                  prometheus:
+                    host: 0.0.0.0
+                    port: 8889

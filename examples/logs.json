@@ -1,0 +1,22 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "mtls-demo"}}
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": {"name": "mtls-demo"},
+          "logRecords": [
+            {
+              "severityText": "INFO",
+              "body": {"stringValue": "Hello from a verified mTLS client"}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

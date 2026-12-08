@@ -1,0 +1,27 @@
+dist:
+  module: github.com/michaelalang/otc-extension-mtlsauth/otelcol-mtls
+  name: otelcol-mtls
+  description: Custom OTel Collector with mTLS certificate authorization and resource attributes
+  output_path: ./dist
+  version: 0.166.0
+
+extensions:
+  - gomod: github.com/michaelalang/otc-extension-mtlsauth/mtlsauthextension v0.0.1
+
+receivers:
+  - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v0.166.0
+
+exporters:
+  - gomod: go.opentelemetry.io/collector/exporter/debugexporter v0.166.0
+
+processors:
+  - gomod: github.com/michaelalang/otc-extension-mtlsauth/mtlsresourceprocessor v0.0.1
+
+providers:
+  - gomod: go.opentelemetry.io/collector/confmap/provider/envprovider v1.72.0
+  - gomod: go.opentelemetry.io/collector/confmap/provider/fileprovider v1.72.0
+  - gomod: go.opentelemetry.io/collector/confmap/provider/yamlprovider v1.72.0
+
+replaces:
+  - github.com/michaelalang/otc-extension-mtlsauth/mtlsauthextension => ../mtlsauthextension
+  - github.com/michaelalang/otc-extension-mtlsauth/mtlsresourceprocessor => ../mtlsresourceprocessor

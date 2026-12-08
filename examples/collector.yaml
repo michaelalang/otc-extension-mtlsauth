@@ -1,0 +1,53 @@
+# Run from the repository root after `make demo-certs` and `make build`.
+extensions:
+  mtlsauth/grpc:
+    allow:
+      - issuer: ["CN=mtlsauth demo CA"]
+        san_uris: ["spiffe://example.org/collector-agent"]
+  mtlsauth/http:
+    allow:
+      - issuer: ["CN=mtlsauth demo CA"]
+        san_dns: ["agent.example.test"]
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: localhost:4317
+        middlewares:
+          - id: mtlsauth/grpc
+        tls:
+          cert_file: tmp/demo-certs/server.crt
+          key_file: tmp/demo-certs/server.key
+          client_ca_file: tmp/demo-certs/ca.crt
+      http:
+        endpoint: localhost:4318
+        middlewares:
+          - id: mtlsauth/http
+        tls:
+          cert_file: tmp/demo-certs/server.crt
+          key_file: tmp/demo-certs/server.key
+          client_ca_file: tmp/demo-certs/ca.crt
+
+processors:
+  mtlsresource: {}
+
+exporters:
+  debug:
+    verbosity: detailed
+
+service:
+  extensions: [mtlsauth/grpc, mtlsauth/http]
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [mtlsresource]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp]
+      processors: [mtlsresource]
+      exporters: [debug]
+    traces:
+      receivers: [otlp]
+      processors: [mtlsresource]
+      exporters: [debug]

@@ -20,7 +20,24 @@ import (
 	"google.golang.org/grpc/peer"
 )
 
-func policyIdentity() *certAuthData {
+// Mutable certificate fixtures are deliberately separate from production's
+// immutable identity snapshot.
+type policyCertificate struct {
+	cert     *x509.Certificate
+	issuer   *x509.Certificate
+	protocol string
+}
+
+func (p *policyCertificate) GetAttribute(name string) any {
+	identity, err := newCertAuthData(p.cert, p.issuer, p.protocol)
+	if err != nil {
+		panic(err)
+	}
+	return identity.GetAttribute(name)
+}
+func (*policyCertificate) GetAttributeNames() []string { return (&certAuthData{}).GetAttributeNames() }
+
+func policyIdentity() *policyCertificate {
 	cert := certificate([]string{allowedURI, "spiffe://test/other"}, []string{allowedDNS, "other.example.test"}, "agent")
 	cert.Raw = []byte("leaf DER")
 	cert.Issuer = pkix.Name{CommonName: "trusted-ca"}
@@ -29,10 +46,10 @@ func policyIdentity() *certAuthData {
 	cert.NotAfter = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	cert.IPAddresses = []net.IP{net.ParseIP("192.0.2.1")}
 	cert.EmailAddresses = []string{"agent@example.test"}
-	return &certAuthData{cert: cert, issuer: &x509.Certificate{Raw: []byte("issuer DER"), Subject: cert.Issuer}, protocol: "grpc"}
+	return &policyCertificate{cert: cert, issuer: &x509.Certificate{Raw: []byte("issuer DER"), Subject: cert.Issuer}, protocol: "grpc"}
 }
 
-func policyContext(identity *certAuthData) context.Context {
+func policyContext(identity *policyCertificate) context.Context {
 	chain := []*x509.Certificate{identity.cert}
 	if identity.issuer != nil {
 		chain = append(chain, identity.issuer)

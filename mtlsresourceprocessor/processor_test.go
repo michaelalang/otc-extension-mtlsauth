@@ -152,7 +152,11 @@ func TestCustomMappingAndConfigSnapshot(t *testing.T) {
 	cfg.Attributes["client.identity"] = "issuer"
 	ctx := client.NewContext(context.Background(), client.Info{Auth: authData{"subject_cn": "client", "issuer": "CA"}})
 	attrs := pcommon.NewMap()
-	p.apply(attrs, p.values(ctx))
+	values, _, err := p.values(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.apply(attrs, values)
 	if got, _ := attrs.Get("client.identity"); got.Str() != "client" {
 		t.Fatalf("custom attribute = %v", got.AsRaw())
 	}

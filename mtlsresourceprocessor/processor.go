@@ -11,7 +11,6 @@ import (
 	"maps"
 	"strings"
 
-	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -29,9 +28,12 @@ type Config struct {
 }
 
 func (c *Config) Validate() error {
+	if c == nil || len(c.Attributes) > maxMappings {
+		return fmt.Errorf("mtlsresource: invalid configuration or too many attribute mappings")
+	}
 	for key, source := range c.Attributes {
-		if strings.TrimSpace(key) == "" || strings.TrimSpace(source) == "" {
-			return fmt.Errorf("mtlsresource: attribute key and auth source must not be blank: %q -> %q", key, source)
+		if !safeText(key, maxKeyBytes) || !safeText(source, maxSourceBytes) || strings.TrimSpace(key) == "" || strings.TrimSpace(source) == "" {
+			return fmt.Errorf("mtlsresource: attribute key or auth source is blank, unsafe, or too long")
 		}
 	}
 	return nil
@@ -104,27 +106,6 @@ func (*resourceProcessor) Capabilities() consumer.Capabilities {
 	return consumer.Capabilities{MutatesData: true}
 }
 
-// Read once per request, never cache identity across clients or batches.
-func (p *resourceProcessor) values(ctx context.Context) pcommon.Map {
-	values := pcommon.NewMap()
-	auth := client.FromContext(ctx).Auth
-	if auth == nil {
-		return values
-	}
-	for key, source := range p.attributes {
-		switch value := auth.GetAttribute(source).(type) {
-		case string:
-			values.PutStr(key, value)
-		case []string:
-			slice := values.PutEmptySlice(key)
-			for _, item := range value {
-				slice.AppendEmpty().SetStr(item)
-			}
-		}
-	}
-	return values
-}
-
 func (p *resourceProcessor) apply(attrs, values pcommon.Map) {
 	for key := range p.attributes {
 		// Never preserve a sender's claimed certificate identity when verified
@@ -143,9 +124,15 @@ type logsProcessor struct {
 }
 
 func (p *logsProcessor) ConsumeLogs(ctx context.Context, data plog.Logs) error {
-	values := p.values(ctx)
 	resources := data.ResourceLogs()
+	values, err := p.prepare(ctx, resources.Len(), func(i int) pcommon.Map { return resources.At(i).Resource().Attributes() })
+	if err != nil {
+		return err
+	}
 	for i := 0; i < resources.Len(); i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		p.apply(resources.At(i).Resource().Attributes(), values)
 	}
 	return p.next.ConsumeLogs(ctx, data)
@@ -157,9 +144,15 @@ type metricsProcessor struct {
 }
 
 func (p *metricsProcessor) ConsumeMetrics(ctx context.Context, data pmetric.Metrics) error {
-	values := p.values(ctx)
 	resources := data.ResourceMetrics()
+	values, err := p.prepare(ctx, resources.Len(), func(i int) pcommon.Map { return resources.At(i).Resource().Attributes() })
+	if err != nil {
+		return err
+	}
 	for i := 0; i < resources.Len(); i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		p.apply(resources.At(i).Resource().Attributes(), values)
 	}
 	return p.next.ConsumeMetrics(ctx, data)
@@ -171,9 +164,15 @@ type tracesProcessor struct {
 }
 
 func (p *tracesProcessor) ConsumeTraces(ctx context.Context, data ptrace.Traces) error {
-	values := p.values(ctx)
 	resources := data.ResourceSpans()
+	values, err := p.prepare(ctx, resources.Len(), func(i int) pcommon.Map { return resources.At(i).Resource().Attributes() })
+	if err != nil {
+		return err
+	}
 	for i := 0; i < resources.Len(); i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		p.apply(resources.At(i).Resource().Attributes(), values)
 	}
 	return p.next.ConsumeTraces(ctx, data)

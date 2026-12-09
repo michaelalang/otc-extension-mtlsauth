@@ -283,6 +283,16 @@ processors:
       client.certificate.fingerprint: fingerprint_sha256
 ```
 
+## Security limits
+
+Both protocols reject malformed, binary/non-text DN values and oversized
+certificate identities before authorization, including when no filters are set.
+Identity snapshots prevent later mutation, and the resource processor bounds
+attribute sizes and per-batch enrichment. These safety checks can reject large
+certificates or batches that older versions accepted. See [SECURITY.md](SECURITY.md)
+for exact limits, rejection behavior, upstream TLS boundaries and vulnerability
+scanning instructions.
+
 ## Compatibility and checks
 
 The extension module retains a **Collector 0.118.0 / Go 1.22** dependency
@@ -297,6 +307,8 @@ dependency baseline. There are no SDK downgrade replacements.
 make test                 # both modules at their minimum dependency baseline
 make integration          # build and test both protocols and resource enrichment
 make compatibility        # repeat for the six Collector versions below
+make fuzz                 # bounded fuzz campaigns for both components
+make vulncheck            # scan the built distribution (requires govulncheck)
 ```
 
 The integration tests use real TLS handshakes over in-memory connections and the
@@ -310,7 +322,7 @@ empty policies, and certificate attributes on received resources. Real TLS tests
 cover unary and streaming gRPC through both auth and middleware. Processor tests cover all three signals, multiple
 resources per request, and replacing sender-supplied identity values.
 
-The GitHub Actions workflow runs both modules on Go 1.22 and 1.26 and builds
+The GitHub Actions workflow runs both modules on Go 1.22, 1.26 and 1.27 and builds
 Collector 0.118.0, 0.120.0, 0.147.0, 0.150.0, 0.158.0 and 0.166.0. Middleware
 tests run on 0.147+; older versions use the gRPC-only configuration. This is the compatibility matrix, not a
 claim that every intermediate release or older version has been tested. Prefer

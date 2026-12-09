@@ -304,6 +304,25 @@ func TestConcurrentProtocolsAndResourceIdentity(t *testing.T) {
 				}
 				return nil
 			}
+			// These certificates are signed by a trusted CA and satisfy the
+			// policy SANs. The extension must reject unsafe identity fields after
+			// the TLS handshake, even with no authorization filters configured.
+			manyDNS := make([]string, 129)
+			for i := range manyDNS {
+				manyDNS[i] = testDNS
+			}
+			for _, bad := range []*testCert{
+				issue(t, ca, "private\x00payload", []string{testDNS}, []string{testURI}, false),
+				issue(t, ca, string(bytes.Repeat([]byte("x"), 4097)), []string{testDNS}, []string{testURI}, false),
+				issue(t, ca, "oversized-SANs", manyDNS, []string{testURI}, false),
+			} {
+				if err := send("grpc", bad); status.Code(err) != codes.Unauthenticated {
+					t.Fatalf("gRPC unsafe identity: %v", err)
+				}
+				if err := send("http", bad); err == nil || !bytes.Contains([]byte(err.Error()), []byte("HTTP 401")) {
+					t.Fatalf("HTTP unsafe identity: %v", err)
+				}
+			}
 			results := make(chan error, 2)
 			go func() { results <- send("grpc", grpcCert) }()
 			go func() { results <- send("http", httpCert) }()

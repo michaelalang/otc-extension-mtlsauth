@@ -5,13 +5,10 @@ package mtlsauthextension
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/hex"
 	"errors"
 	"slices"
-	"time"
 
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
@@ -62,12 +59,19 @@ func (m *mtlsAuth) authenticateTLS(ctx context.Context, state *tls.ConnectionSta
 	}
 
 	cert := state.VerifiedChains[0][0]
-	identity := &certAuthData{cert: cert, protocol: protocol}
+	var issuer *x509.Certificate
 	if len(state.VerifiedChains[0]) > 1 {
-		identity.issuer = state.VerifiedChains[0][1]
+		issuer = state.VerifiedChains[0][1]
+	}
+	identity, err := newCertAuthData(cert, issuer, protocol)
+	if err != nil {
+		return ctx, err
 	}
 	if !m.isAuthorized(identity) {
 		return ctx, errors.New("mtlsauth: client certificate does not match the authorization policy")
+	}
+	if err := ctx.Err(); err != nil {
+		return ctx, err
 	}
 
 	// Preserve receiver metadata while exposing the verified identity to processors.
@@ -88,75 +92,26 @@ func (m *mtlsAuth) isAuthorized(identity *certAuthData) bool {
 	if len(m.cfg.AllowedURIs) == 0 && len(m.cfg.AllowedDNSNames) == 0 {
 		return true
 	}
-	for _, u := range identity.cert.URIs {
-		if u != nil && slices.Contains(m.cfg.AllowedURIs, u.String()) {
-			return true
-		}
-	}
-	for _, dns := range identity.cert.DNSNames {
-		if slices.Contains(m.cfg.AllowedDNSNames, dns) {
-			return true
-		}
-	}
-	return false
+	return matchesAttribute(identity.attributes["san_uris"], m.cfg.AllowedURIs) ||
+		matchesAttribute(identity.attributes["san_dns"], m.cfg.AllowedDNSNames)
 }
 
 // Exposes cert attributes to processors (e.g., from_context: auth.subject_cn)
 type certAuthData struct {
-	cert     *x509.Certificate
-	issuer   *x509.Certificate
-	protocol string
+	attributes map[string]any
 }
 
 var _ client.AuthData = (*certAuthData)(nil)
 
 func (c *certAuthData) GetAttribute(name string) any {
-	switch name {
-	case "protocol":
-		return c.protocol
-	case "subject":
-		return c.cert.Subject.String()
-	case "subject_cn":
-		return c.cert.Subject.CommonName
-	case "issuer":
-		return c.cert.Issuer.String()
-	case "issuer_fingerprint_sha256":
-		if c.issuer == nil || len(c.issuer.Raw) == 0 {
-			return nil
-		}
-		return certificateFingerprint(c.issuer)
-	case "serial_number":
-		if c.cert.SerialNumber != nil {
-			return c.cert.SerialNumber.Text(16)
-		}
-		return ""
-	case "fingerprint_sha256":
-		if len(c.cert.Raw) == 0 {
-			return ""
-		}
-		return certificateFingerprint(c.cert)
-	case "not_before":
-		return c.cert.NotBefore.UTC().Format(time.RFC3339)
-	case "not_after":
-		return c.cert.NotAfter.UTC().Format(time.RFC3339)
-	case "san_uris":
-		uris := make([]string, len(c.cert.URIs))
-		for i, u := range c.cert.URIs {
-			uris[i] = u.String()
-		}
-		return uris
-	case "san_dns":
-		return slices.Clone(c.cert.DNSNames)
-	case "san_ips":
-		ips := make([]string, len(c.cert.IPAddresses))
-		for i, ip := range c.cert.IPAddresses {
-			ips[i] = ip.String()
-		}
-		return ips
-	case "san_emails":
-		return slices.Clone(c.cert.EmailAddresses)
+	if c == nil {
+		return nil
 	}
-	return nil
+	value := c.attributes[name]
+	if items, ok := value.([]string); ok {
+		return slices.Clone(items)
+	}
+	return value
 }
 
 var certificateAttributeNames = []string{
@@ -167,9 +122,4 @@ var certificateAttributeNames = []string{
 
 func (*certAuthData) GetAttributeNames() []string {
 	return slices.Clone(certificateAttributeNames)
-}
-
-func certificateFingerprint(cert *x509.Certificate) string {
-	sum := sha256.Sum256(cert.Raw)
-	return hex.EncodeToString(sum[:])
 }

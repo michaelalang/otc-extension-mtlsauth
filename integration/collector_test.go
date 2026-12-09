@@ -81,7 +81,12 @@ type testCert struct {
 	pair    tls.Certificate
 }
 
-func issue(t *testing.T, parent *testCert, cn string, dns []string, uris []string, expired bool) *testCert {
+func issue(t *testing.T, parent *testCert, cn string, dns, uris []string, expired bool) *testCert {
+	t.Helper()
+	return issueWithSubject(t, parent, pkix.Name{CommonName: cn}, dns, uris, expired)
+}
+
+func issueWithSubject(t *testing.T, parent *testCert, subject pkix.Name, dns, uris []string, expired bool) *testCert {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -92,7 +97,7 @@ func issue(t *testing.T, parent *testCert, cn string, dns []string, uris []strin
 		t.Fatal(err)
 	}
 	cert := &x509.Certificate{
-		SerialNumber: serial, Subject: pkix.Name{CommonName: cn},
+		SerialNumber: serial, Subject: subject,
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, DNSNames: dns,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},

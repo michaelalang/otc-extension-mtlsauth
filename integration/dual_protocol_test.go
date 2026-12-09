@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"fmt"
 	"io"
 	"net"
@@ -54,12 +55,18 @@ func TestConcurrentProtocolsAndResourceIdentity(t *testing.T) {
 	if _, ok := reflect.TypeOf(confighttp.ServerConfig{}).FieldByName("Middlewares"); !ok {
 		t.Skip("this Collector predates HTTP middleware support")
 	}
-	for _, mode := range []string{"san_rules", "issuer_only", "issuer_fingerprint", "unfiltered"} {
+	for _, mode := range []string{"san_rules", "issuer_only", "issuer_scalar", "fingerprint_scalar", "issuer_fingerprint", "unfiltered"} {
 		t.Run(mode, func(t *testing.T) {
 			filtered := mode == "san_rules"
-			ca := issue(t, nil, "test-ca", nil, nil, false)
+			caName := pkix.Name{CommonName: "otc-mtls-ca", Country: []string{"US"}, Organization: []string{"OTC", "Example"}, OrganizationalUnit: []string{"Example Lab"}}
+			ca := issueWithSubject(t, nil, caName, nil, nil, false)
+			parsedCA, err := x509.ParseCertificate(ca.pair.Certificate[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			issuerName := parsedCA.Subject.String()
 			otherCA := issue(t, nil, "other-ca", nil, nil, false)
-			sameNameCA := issue(t, nil, "test-ca", nil, nil, false)
+			sameNameCA := issueWithSubject(t, nil, caName, nil, nil, false)
 			issuerFingerprint := fmt.Sprintf("%x", sha256.Sum256(ca.pair.Certificate[0]))
 			serverCert := issue(t, ca, "localhost", []string{"localhost"}, nil, false)
 			grpcCert := issue(t, ca, "grpc-client", nil, []string{testURI}, false)
@@ -100,7 +107,7 @@ func TestConcurrentProtocolsAndResourceIdentity(t *testing.T) {
 				rule := map[string]any{}
 				switch mode {
 				case "san_rules":
-					rule["issuer"] = []any{"CN=test-ca"}
+					rule["issuer"] = []any{issuerName}
 					rule["protocol"] = []any{protocol}
 					if protocol == "grpc" {
 						rule["san_uris"] = []any{testURI}
@@ -108,7 +115,15 @@ func TestConcurrentProtocolsAndResourceIdentity(t *testing.T) {
 						rule["san_dns"] = []any{testDNS}
 					}
 				case "issuer_only":
-					rule["issuer"] = []any{"CN=test-ca"}
+					rule["issuer"] = []any{issuerName}
+				case "issuer_scalar":
+					rule["issuer"] = issuerName
+				case "fingerprint_scalar":
+					cert := grpcCert
+					if protocol == "http" {
+						cert = httpCert
+					}
+					rule["fingerprint_sha256"] = fmt.Sprintf("%x", sha256.Sum256(cert.pair.Certificate[0]))
 				case "issuer_fingerprint":
 					rule["issuer_fingerprint_sha256"] = []any{issuerFingerprint}
 				}
@@ -144,7 +159,7 @@ func TestConcurrentProtocolsAndResourceIdentity(t *testing.T) {
 					}
 					for key, want := range map[string]string{
 						"mtls.subject_cn": cert.cert.Subject.CommonName, "mtls.subject": cert.cert.Subject.String(),
-						"mtls.issuer": "CN=test-ca", "mtls.serial_number": cert.cert.SerialNumber.Text(16), "mtls.protocol": protocol,
+						"mtls.issuer": issuerName, "mtls.serial_number": cert.cert.SerialNumber.Text(16), "mtls.protocol": protocol,
 						"mtls.not_after":                 cert.cert.NotAfter.UTC().Truncate(time.Second).Format(time.RFC3339),
 						"mtls.issuer_fingerprint_sha256": issuerFingerprint,
 					} {

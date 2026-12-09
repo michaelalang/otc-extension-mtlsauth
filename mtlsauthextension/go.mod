@@ -5,8 +5,10 @@ go 1.22.0
 require (
 	go.opentelemetry.io/collector/client v1.24.0
 	go.opentelemetry.io/collector/component v0.118.0
+	go.opentelemetry.io/collector/confmap v1.24.0
 	go.opentelemetry.io/collector/extension v0.118.0
 	google.golang.org/grpc v1.69.4
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (

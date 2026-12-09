@@ -226,6 +226,70 @@ an exact match in either list authorizes the client. Nonempty legacy lists canno
 be combined with nonempty `allow` rules in the same extension instance; migrate
 them to rules to combine conditions. Legacy entries must not be blank.
 
+
+### Literal values and troubleshooting
+
+Each `allow` field accepts either one quoted string or a YAML list of quoted
+strings. A scalar is **one exact value**, including commas and whitespace:
+
+```yaml
+extensions:
+  mtlsauth/grpc:
+    allow:
+      - issuer: "CN=Example Issuing CA,OU=Example Lab,O=Example,C=US"
+        protocol: "grpc"
+```
+
+This is equivalent to wrapping each value in `[...]`. Use an actual YAML list
+for alternatives; a comma in a scalar is never an alternatives separator.
+Always quote values such as serial numbers and timestamps so YAML does not
+interpret them as numbers or other types. Write the key once (`issuer: "..."`),
+not `issuer: issuer: "..."`.
+
+Earlier builds accidentally used Collector's generic comma-splitting decoder
+for scalar rule values. This made a scalar issuer DN fail to match, and could
+broaden a scalar Common Name containing commas into unintended alternatives.
+Use `issuer: ["the complete mtls.issuer value"]` with those older builds, or
+rebuild/restart the receiving Collector with this fix. Lists containing full
+strings remain compatible.
+
+For matching, copy the exact value exposed by this extension. `issuer` is a Go
+`pkix.Name.String()` representation, which roughly follows RFC 2253. OpenSSL's
+default display uses different ordering/spacing; this does not mean the
+certificate identity changed. This command provides a comparable display:
+
+```sh
+openssl x509 -in /etc/certs/client/tls.crt -noout -issuer -nameopt RFC2253
+```
+
+It is not a guarantee of byte-identical formatting for every DN; use `mtls.issuer`
+for the exact match, or pin `issuer_fingerprint_sha256` to select the immediate
+verified issuing certificate independently of name formatting.
+
+`fingerprint_sha256` identifies the **client leaf certificate**, using SHA-256
+of its entire DER encoding, as lowercase hex without separators. Check the
+certificate currently presented by the sender with:
+
+```sh
+openssl x509 -in /etc/certs/client/tls.crt -outform DER | openssl dgst -sha256
+```
+
+Use the hex digest after `=`. This is different from hashing the PEM text, the
+public key, or the CA certificate. A replaced/rotated certificate has a different
+fingerprint; an existing TLS connection may still present its earlier identity
+until it reconnects. `issuer_fingerprint_sha256` instead hashes the immediate
+issuer certificate and can authorize its different client certificates.
+
+If a rule still fails, inspect **every field in that same rule**: they are ANDed.
+For example, `san_uris` cannot match a certificate whose `mtls.san_uris` is empty,
+even when its issuer and fingerprint match. Remove an unwanted condition from
+the rule; do not move it to a separate rule unless the resulting OR policy is
+intended. Check that the policy is on the extension instance referenced by the
+receiving protocol and that the receiver was restarted with the new build/config.
+
+References: [Go DN formatting](https://pkg.go.dev/crypto/x509/pkix#Name.String)
+and [OpenSSL x509 options](https://docs.openssl.org/3.6/man1/openssl-x509/).
+
 ## Certificate resource attributes
 
 The bundled `mtlsresource` processor copies verified certificate data from the

@@ -47,6 +47,16 @@ cover the complete DER bytes within the limit. Subject/issuer text rendering
 uses Go's `pkix.Name.String`; representation of uncommon OIDs can differ between
 Go versions. Prefer issuer fingerprints when selecting a particular signing key.
 
+## Policy decoding
+
+`allow` scalars are preserved as one exact string, including commas and explicit
+empty strings. Alternative identities must use YAML lists. The custom rule
+decoder prevents Collector's generic comma-to-list conversion from turning a
+single identity such as `admin,reader` into two authorized identities. It rejects
+non-string alternatives and applies the same size/text validation to decoded
+rules. YAML decoding, every exposed field and this authorization boundary have
+regression tests; `FuzzPolicyScalar` exercises scalar decoding.
+
 ## Resource enrichment
 
 `mtlsresource` validates all configured identity values before modifying a batch.
